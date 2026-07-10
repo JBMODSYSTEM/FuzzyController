@@ -579,16 +579,17 @@ def create_two_joint_robot_visual():
 
     robot_id = p.loadURDF(
         runtime_robot_urdf,
-        basePosition=[0.0, 0.0, 0.0],
+        basePosition=[0.0, 0.0, 2.0],
+        baseOrientation=p.getQuaternionFromEuler([0.0, np.pi / 2.0, 0.0]),
         useFixedBase=True,
         flags=p.URDF_USE_INERTIA_FROM_FILE,
     )
 
     p.resetDebugVisualizerCamera(
-        cameraDistance=2.0,
-        cameraYaw=35,
-        cameraPitch=-25,
-        cameraTargetPosition=[0.75, 0.0, 0.25],
+        cameraDistance=2.3,
+        cameraYaw=40,
+        cameraPitch=-20,
+        cameraTargetPosition=[0.0, 0.0, 2.0],
     )
 
     return robot_id
