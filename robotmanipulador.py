@@ -87,9 +87,75 @@ def circular_reference(t, p):
     return xd, yd, dxd, dyd # Devolvemos la posición deseada (xd, yd) y la velocidad deseada (dxd, dyd) del efector final del robot a lo largo de la trayectoria circular en el plano cartesiano.
 
 
+
+def triangular_reference(t, p):
+    """
+    Trayectoria triangular en el espacio cartesiano.
+
+    El efector final recorre continuamente los tres lados de un triángulo.
+    La trayectoria se repite de forma periódica cada T segundos.
+    """
+    periodo = 6.0  # Periodo de la trayectoria triangular (s)
+    tsiclo = t % periodo  # Tiempo dentro del ciclo. Cuando se complete el periodo, tau vuelve a 0 y se repite la trayectoria.
+    tlado = periodo / 3  # Tiempo que tarda en recorrer cada lado del triángulo (s)
+
+
+    P1 = np.array([0.80, 0.30]) # Vertice inicial del triángulo en el plano cartesiano.
+    P2 = np.array([1.20, 0.30]) # Vertice intermedio del triángulo en el plano cartesiano.
+    P3 = np.array([1.00, 0.70]) # Vertice final del triángulo en el plano cartesiano.
+
+    # Variable de interpolación entre 0 y 1.
+    # 0 corresponde al vértice inicial y 1 al vértice final del lado del triángulo que se está recorriendo.
+    if tsiclo < tlado: 
+        
+        # Esto significa que el efector final del robot está recorriendo el primer lado del triángulo, desde P1 hasta P2.
+        facInterpolacion = tsiclo/tlado
+        # Calcula la posición deseada del efector final del robot a lo largo del primer lado del triángulo usando 
+        # interpolación lineal entre P1 y P2.
+        posicion = P1 + facInterpolacion*(P2-P1)
+
+        # Velocidad constante a lo largo del primer lado del triángulo.
+        velocidad = (P2 - P1) / tlado
+
+    elif tsiclo < 2*tlado:
+        # Esto significa que el efector final del robot está recorriendo el segundo lado del triángulo, desde P2 hasta P3.
+        facInterpolacion = (tsiclo-tlado)/(tlado)
+        # Calcula la posición deseada del efector final del robot a lo largo del segundo lado del triángulo usando 
+        # interpolación lineal entre P2 y P3.
+        posicion = P2 + facInterpolacion*(P3-P2)
+
+        # Velocidad constante a lo largo del segundo lado del triángulo.
+        velocidad = (P3 - P2) / tlado
+    
+    else:
+        # Esto significa que el efector final del robot está recorriendo el tercer lado del triángulo, desde P3 hasta P1.
+        facInterpolacion = (tsiclo-2*tlado)/(tlado)
+        # Calcula la posición deseada del efector final del robot a lo largo del tercer lado del triángulo usando 
+        # interpolación lineal entre P3 y P1.
+        posicion = (P3 + facInterpolacion*(P1-P3))
+        # Velocidad constante a lo largo del tercer lado del triángulo.
+        velocidad = (P1 - P3) / tlado
+    
+    # Extraemos las coordenadas cartesianas x e y de la posición deseada del efector final del robot.
+    xd= posicion[0]
+    yd= posicion[1]
+
+    # Extraemos las velocidades cartesianas dxd y dyd de la velocidad deseada del efector final del robot.
+    dxd= velocidad[0]
+    dyd= velocidad[1]
+
+    # Devolvemos la posición deseada (xd, yd) y la velocidad deseada (dxd, dyd) del efector final del robot a 
+    # lo largo de la trayectoria triangular en el plano cartesiano.
+    return xd, yd, dxd, dyd 
+
+
+
+
+
 # ============================================================
 # Inverse kinematics for 2R robot
 # ============================================================
+
 
 # Funcion para calcular los ángulos articulares q1 y q2 a partir de la posición deseada (x, y) del efector final del robot.
 def inverse_kinematics_2r(x, y, p, elbow="down"):
@@ -165,7 +231,9 @@ def jacobian_2r(q, p):
 def joint_reference(t, p):
     # Obtenemos la posición deseada (xd, yd) y la velocidad deseada (dxd, dyd) del efector final del robot en el 
     # espacio cartesiano a partir de la trayectoria circular definida por la función circular_reference(t, p).
-    xd, yd, dxd, dyd = circular_reference(t, p) 
+    # xd, yd, dxd, dyd = circular_reference(t, p)
+
+    xd, yd, dxd, dyd = triangular_reference(t, p) 
 
     # Convertimos la posición deseada del extremo del robot en ángulos articulares usando la cinemática inversa.
     qd = inverse_kinematics_2r(xd, yd, p, elbow="down") # donde "elbow" indica la configuración del codo (hacia abajo o hacia arriba) para la cinemática inversa.
@@ -469,7 +537,7 @@ plt.axis("equal")
 plt.grid(True)
 plt.legend()
 plt.tight_layout()
-# plt.show()
+plt.show()
 
 
 plt.figure(figsize=(10, 5))
@@ -483,7 +551,7 @@ plt.title("Joint Position Tracking")
 plt.grid(True)
 plt.legend()
 plt.tight_layout()
-# plt.show()
+plt.show()
 
 
 plt.figure(figsize=(10, 5))
@@ -495,7 +563,7 @@ plt.title("Joint Tracking Error")
 plt.grid(True)
 plt.legend()
 plt.tight_layout()
-# plt.show()
+plt.show()
 
 
 plt.figure(figsize=(10, 5))
@@ -507,7 +575,7 @@ plt.title("Cartesian Tracking Error")
 plt.grid(True)
 plt.legend()
 plt.tight_layout()
-# plt.show()
+plt.show()
 
 
 plt.figure(figsize=(10, 5))
@@ -519,7 +587,7 @@ plt.title("PID Control Torques")
 plt.grid(True)
 plt.legend()
 plt.tight_layout()
-# plt.show()
+plt.show()
 ''''''
 
 # ============================================================
@@ -579,8 +647,8 @@ def create_two_joint_robot_visual():
 
     robot_id = p.loadURDF(
         runtime_robot_urdf,
-        basePosition=[0.0, 0.0, 2.0],
-        baseOrientation=p.getQuaternionFromEuler([0.0, np.pi / 2.0, 0.0]),
+        basePosition=[0.0, 0.0, 0.078],
+        baseOrientation=p.getQuaternionFromEuler([0.0, -np.pi / 2.0, 0.0]),
         useFixedBase=True,
         flags=p.URDF_USE_INERTIA_FROM_FILE,
     )
@@ -589,7 +657,7 @@ def create_two_joint_robot_visual():
         cameraDistance=2.3,
         cameraYaw=40,
         cameraPitch=-20,
-        cameraTargetPosition=[0.0, 0.0, 2.0],
+        cameraTargetPosition=[0.0, 0.0, 0.078],
     )
 
     return robot_id
