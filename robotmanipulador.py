@@ -149,6 +149,50 @@ def triangular_reference(t, p):
     return xd, yd, dxd, dyd 
 
 
+def cuadratic_reference(t, p):
+    """
+    Trayectoria cuadrática en el espacio cartesiano.
+    El efector final recorre continuamente los cuatro lados de un cuadrado.
+    La trayectoria se repite de forma periódica cada periodo segundos.
+    """
+
+    periodo = 8.0  # Periodo de la trayectoria cuadrática (s)
+    tsiclo = t % periodo  # Tiempo dentro del ciclo. Cuando se complete el periodo, tau vuelve a 0 y se repite la trayectoria.
+    tlado = periodo / 4  # Tiempo que tarda en recorrer cada lado del cuadrado (s)
+
+    P1 = np.array([0.80, 0.30]) # Vertice inicial del cuadrado en el plano cartesiano.
+    P2 = np.array([1.20, 0.30]) # Vertice intermedio del cuadrado en el plano cartesiano.
+    P3 = np.array([1.20, 0.70]) # Vertice intermedio del cuadrado en el plano cartesiano.
+    P4 = np.array([0.80, 0.70]) # Vertice final del cuadrado en el plano cartesiano.
+
+    if tsiclo < tlado:
+        # Esto significa que el efector final del robot está recorriendo el primer lado del cuadrado, desde P1 hasta P2.
+        facInterpolacion = tsiclo/tlado
+        posicion = P1 + facInterpolacion*(P2-P1)
+        velocidad = (P2 - P1) / tlado
+    elif tsiclo < 2*tlado:
+        # Esto significa que el efector final del robot está recorriendo el segundo lado del cuadrado, desde P2 hasta P3.
+        facInterpolacion = (tsiclo-tlado)/(tlado)
+        posicion = P2 + facInterpolacion*(P3-P2)
+        velocidad = (P3 - P2) / tlado
+    elif tsiclo < 3*tlado:
+        # Esto significa que el efector final del robot está recorriendo el tercer lado del cuadrado, desde P3 hasta P4.
+        facInterpolacion = (tsiclo-2*tlado)/(tlado)
+        posicion = P3 + facInterpolacion*(P4-P3)
+        velocidad = (P4 - P3) / tlado
+    else:
+        # Esto significa que el efector final del robot está recorriendo el cuarto lado del cuadrado, desde P4 hasta P1.
+        facInterpolacion = (tsiclo-3*tlado)/(tlado)
+        posicion = P4 + facInterpolacion*(P1-P4)
+        velocidad = (P1 - P4) / tlado
+    
+    xd= posicion[0]
+    yd= posicion[1]
+
+    dxd= velocidad[0]
+    dyd= velocidad[1]
+
+    return xd, yd, dxd, dyd
 
 
 
@@ -231,9 +275,11 @@ def jacobian_2r(q, p):
 def joint_reference(t, p):
     # Obtenemos la posición deseada (xd, yd) y la velocidad deseada (dxd, dyd) del efector final del robot en el 
     # espacio cartesiano a partir de la trayectoria circular definida por la función circular_reference(t, p).
+    
     # xd, yd, dxd, dyd = circular_reference(t, p)
 
-    xd, yd, dxd, dyd = triangular_reference(t, p) 
+    # xd, yd, dxd, dyd = triangular_reference(t, p)
+    xd, yd, dxd, dyd = cuadratic_reference(t, p) 
 
     # Convertimos la posición deseada del extremo del robot en ángulos articulares usando la cinemática inversa.
     qd = inverse_kinematics_2r(xd, yd, p, elbow="down") # donde "elbow" indica la configuración del codo (hacia abajo o hacia arriba) para la cinemática inversa.
@@ -708,4 +754,4 @@ def animate_with_two_joint_robot(t, q):
     p.disconnect()
 
 
-animate_with_two_joint_robot(t, q)
+# animate_with_two_joint_robot(t, q)
