@@ -2,10 +2,13 @@ import os
 import shutil
 import tempfile
 import time
+# from controllers import fuzzyPID
 
 import numpy as np
 from scipy.integrate import solve_ivp
 import matplotlib.pyplot as plt
+
+from controllers.fuzzy_controller import FuzzyPID
 
 try:
     import pybullet as p
@@ -51,9 +54,9 @@ params = {
 # PID gains
 # ============================================================
 
-Kp = np.diag([120.0, 80.0])
-Kd = np.diag([25.0, 18.0])
-Ki = np.diag([20.0, 12.0])
+KpBase = np.diag([120.0, 80.0])
+KdBase = np.diag([25.0, 18.0])
+KiBase = np.diag([20.0, 12.0])
 
 integral_limit = np.array([2.0, 2.0])
 
@@ -403,6 +406,7 @@ def friction_vector(dq, p):
 # ============================================================
 # PID controller
 # ============================================================
+fuzzyPID = FuzzyPID()
 
 def pid_controller(t, q, dq, integral_error, p):
     qd, dqd, pd = joint_reference(t, p)
@@ -412,15 +416,23 @@ def pid_controller(t, q, dq, integral_error, p):
     # Error de velocidad: mide si las juntas van más rápido o más lento de lo esperado.
     de = dqd - dq
 
+    kp1, ki1, kd1 = fuzzyPID.updateGains(KpBase[0,0], KiBase[0,0], KdBase[0,0], e[0], de[0])
+    kp2, ki2, kd2 = fuzzyPID.updateGains(KpBase[1,1], KiBase[1,1], KdBase[1,1], e[1], de[1])
+
+    Kp = np.diag([kp1, kp2])
+    Ki = np.diag([ki1, ki2])
+    Kd = np.diag([kd1, kd2])
+
+    # Kp = KpBase * (1 + alpha * deltaKp)
+
     # Parte integral: acumula error para reducir residuo permanente.
-    integral_error = integral_error + e * Ts
+    integral_error += e * Ts
     integral_error = np.clip(integral_error, -integral_limit, integral_limit)
 
     # Ley PID: calcula el torque que se aplicará a cada articulación.
     tau = Kp @ e + Kd @ de + Ki @ integral_error
 
     return tau, integral_error, qd, dqd, pd
-
 
 # ============================================================
 # State-space dynamic model with PID controller
