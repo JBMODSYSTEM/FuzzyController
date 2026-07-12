@@ -6,7 +6,12 @@ El objetivo principal es mostrar, de forma didáctica, cómo un robot puede segu
 
 ## Panorama general
 
-El proyecto combina modelado matemático, control automático y visualización 3D para estudiar el comportamiento de un manipulador 2R. La simulación parte de una trayectoria de referencia, la transforma al espacio articular, evalúa el error y ajusta las ganancias PID mediante lógica difusa.
+El proyecto combina modelado matemático, control automático y visualización 3D para estudiar el comportamiento de un manipulador 2R. La simulación parte de una trayectoria de referencia, la transforma al espacio articular, evalúa el error de cada articulación por separado y ajusta las ganancias PID de cada una mediante lógica difusa, sumando además un término de compensación de gravedad (feedforward).
+
+El script compara dos controladores bajo las mismas condiciones:
+
+- **PID clásico**: replica exactamente la ley de control de `original.py` (ganancias fijas, sin feedforward de gravedad) — es el mismo controlador que se le entregó inicialmente al docente.
+- **PID + Difuso**: ganancias adaptativas por articulación mediante lógica difusa, más el feedforward de gravedad.
 
 ## Qué hace el proyecto
 
@@ -17,18 +22,19 @@ El archivo `robotmanipulador.py` concentra la simulación principal. En él se d
 - Cinemática directa e inversa.
 - Jacobiano del manipulador.
 - Modelo dinámico con inercia, Coriolis, gravedad y fricción.
-- Control PID para seguimiento de posición articular.
-- Ajuste difuso de ganancias PID.
+- Control PID para seguimiento de posición articular, con compensación (feedforward) del término de gravedad.
+- Ajuste difuso de ganancias PID, calculado de forma independiente para cada articulación.
 - Visualización de resultados y animación con PyBullet.
 
-El archivo `controllers/fuzzy_controller.py` implementa el sistema difuso que adapta las ganancias del PID en función del error y de la derivada del error.
+El archivo `controllers/fuzzy_controller.py` implementa el sistema difuso que adapta las ganancias del PID en función del error y de la derivada del error. La misma instancia de `FuzzyPID` se invoca una vez por articulación, cada vez con el error y la derivada del error propios de esa articulación.
 
 ## Metodologías utilizadas
 
 - Modelado dinámico de manipuladores rígidos.
 - Cinemática directa e inversa para un robot planar 2R.
 - Seguimiento de trayectoria en espacio cartesiano y articular.
-- Control PID clásico con ajuste adaptativo difuso.
+- Control PID clásico con ajuste adaptativo difuso independiente por articulación.
+- Compensación feedforward del par gravitacional.
 - Integración numérica de ecuaciones diferenciales.
 - Validación visual con gráficas y animación 3D.
 
@@ -36,7 +42,8 @@ El archivo `controllers/fuzzy_controller.py` implementa el sistema difuso que ad
 
 - Simular el seguimiento de una trayectoria triangular, circular o cuadrada.
 - Analizar el error articular y el error cartesiano durante la ejecución.
-- Observar cómo el controlador difuso modifica las ganancias PID.
+- Observar cómo el controlador difuso modifica las ganancias PID de cada articulación.
+- **Comparar el PID clásico (ganancias fijas) contra el PID + Difuso (ganancias adaptativas)**, ambos ejecutados bajo las mismas condiciones, graficando siempre las tres señales juntas: referencia, PID y PID+Difuso.
 - Ver el movimiento del robot en PyBullet y comparar la referencia con la respuesta real.
 
 ## Mapa general del sistema
@@ -44,16 +51,28 @@ El archivo `controllers/fuzzy_controller.py` implementa el sistema difuso que ad
 ```mermaid
 flowchart LR
 	A[Trayectoria cartesiana] --> B[Cinemática inversa]
-	B --> C[Referencia articular]
-	C --> D[Control PID]
-	E[Estado real del robot] --> D
-	D --> F[Torques de control]
-	F --> G[Modelo dinámico]
-	G --> E
-	D --> H[Ajuste difuso de Kp Ki Kd]
-	H --> D
-	G --> I[Gráficas y métricas]
-	G --> J[Visualización PyBullet]
+	B --> C[Referencia articular qd, dqd]
+
+	C --> D[Error por articulación<br/>e = qd - q, de = dqd - dq]
+	E[Estado real del robot: q, dq] --> D
+
+	D --> N{useFuzzyGains}
+	N -->|True| F[Ajuste difuso independiente<br/>junta 1 y junta 2]
+	N -->|False| O[Ganancias fijas<br/>KpBase, KiBase, KdBase]
+	F --> G[Ganancias Kp, Ki, Kd<br/>por articulación]
+	O --> G
+
+	G --> H[Ley PID<br/>Kp·e + Kd·de + Ki·∫e]
+	H --> Q{useGravityFF}
+	Q -->|True| I[+ Feedforward de gravedad<br/>G_ff = gravity_vector_qd_]
+	Q -->|False| J[Torque total τ<br/>igual a original.py]
+	I --> J
+
+	J --> K[Modelo dinámico<br/>M, C, G, fricción]
+	K --> E
+	K --> L[run_simulation devuelve<br/>t, q, error, τ, RMSE]
+	L --> P1[Comparación PID vs PID+Difuso<br/>gráficas y tabla de RMSE]
+	K --> M2[Visualización PyBullet]
 ```
 
 ## Flujo de ejecución
@@ -63,42 +82,71 @@ sequenceDiagram
 	participant U as Usuario
 	participant S as robotmanipulador.py
 	participant F as FuzzyPID
-	participant M as Modelo dinámico
+	participant D as Modelo dinámico
 	participant P as PyBullet
 
 	U->>S: Ejecuta la simulación
-	S->>S: Genera referencia cartesiana
-	S->>S: Calcula qd y dqd
-	S->>F: Ajusta ganancias PID
-	F-->>S: Kp, Ki, Kd actualizadas
-	S->>M: Integra la dinámica del robot
-	M-->>S: Estado actualizado
-	S->>P: Envía la configuración articular
-	S->>U: Muestra gráficas y métricas
+	S->>S: run_simulation(use_fuzzy=False, use_gravity_ff=False) → PID clasico
+	S->>S: Genera referencia cartesiana (xd, yd, dxd, dyd)
+	S->>S: Cinemática inversa → qd, dqd
+	S->>S: Calcula e1, de1 (junta 1) y e2, de2 (junta 2)
+	Note over S: useFuzzyGains=False, useGravityFF=False<br/>igual a original.py
+	S->>S: τ = Kp·e + Kd·de + Ki·∫e
+	S->>D: Integra la dinámica del robot con τ
+	D-->>S: Estado actualizado (q, dq)
+	S-->>S: Guarda resultados como res_pid
+
+	S->>S: run_simulation(use_fuzzy=True, use_gravity_ff=True) → PID + Difuso
+	Note over S: useFuzzyGains=True, useGravityFF=True
+	S->>F: updateGains(junta 1: e1, de1)
+	F-->>S: Kp1, Ki1, Kd1
+	S->>F: updateGains(junta 2: e2, de2)
+	F-->>S: Kp2, Ki2, Kd2
+	S->>S: Calcula feedforward de gravedad G(qd)
+	S->>S: τ = PID(Kp, Ki, Kd) + G(qd)
+	S->>D: Integra la dinámica del robot con τ
+	D-->>S: Estado actualizado (q, dq)
+	S-->>S: Guarda resultados como res_fuzzy
+
+	S->>U: Imprime tabla comparativa de RMSE
+	S->>U: Muestra gráficas con Referencia, PID y PID+Difuso
+	S->>P: Envía la configuración articular (corrida difusa)
 ```
 
 ## Diagrama de clases
 
 ```mermaid
 classDiagram
-	class FuzzyPID {
-		+error
-		+dError
-		+deltaKp
-		+deltaKi
-		+deltaKd
-		+__init__()
-		+createMembershipFunctions()
-		+createRules()
-		+inference(error, dError)
-		+updateGains(KpBase, KiBase, KdBase, error, dError)
+	class RobotManipulator2R {
+		+params : dict
+		+useFuzzyGains : bool
+		+useGravityFF : bool
+		+joint_reference(t, p) tuple
+		+inverse_kinematics_2r(x, y, p, elbow) ndarray
+		+forward_kinematics_2r(q, p) ndarray
+		+jacobian_2r(q, p) ndarray
+		+inertia_matrix(q, p) ndarray
+		+coriolis_matrix(q, dq, p) ndarray
+		+gravity_vector(q, p) ndarray
+		+friction_vector(dq, p) ndarray
+		+pid_controller(t, q, dq, integral_error, p) tuple
+		+robot_dynamics_pid(t, x, p) ndarray
+		+run_simulation(use_fuzzy, label) dict
 	}
 
-	FuzzyPID --> error
-	FuzzyPID --> dError
-	FuzzyPID --> deltaKp
-	FuzzyPID --> deltaKi
-	FuzzyPID --> deltaKd
+	class FuzzyPID {
+		+Antecedent error
+		+Antecedent dError
+		+Consequent deltaKp
+		+Consequent deltaKi
+		+Consequent deltaKd
+		+createMembershipFunctions()
+		+createRules()
+		+inference(error, dError) tuple
+		+updateGains(KpBase, KiBase, KdBase, error, dError) tuple
+	}
+
+	RobotManipulator2R "1" --> "1" FuzzyPID : invoca updateGains()\npor cada articulación
 ```
 
 ## Funciones principales
@@ -116,8 +164,9 @@ classDiagram
 - `coriolis_matrix(q, dq, p)`: calcula los efectos de Coriolis y centrífugos.
 - `gravity_vector(q, p)`: calcula el vector de gravedad.
 - `friction_vector(dq, p)`: modela la fricción viscosa.
-- `pid_controller(t, q, dq, integral_error, p)`: calcula los torques PID con ajuste difuso.
+- `pid_controller(t, q, dq, integral_error, p)`: calcula el error y la derivada del error de cada articulación por separado; si `useFuzzyGains` es `True`, ajusta las ganancias PID mediante lógica difusa de forma independiente para cada junta (si es `False`, usa las ganancias base fijas, es decir, un PID clásico); si `useGravityFF` es `True` suma el feedforward de gravedad `G(qd)` al torque final (si es `False`, replica exactamente la ley de control de `original.py`).
 - `robot_dynamics_pid(t, x, p)`: define el sistema de ecuaciones diferenciales de estado.
+- `run_simulation(use_fuzzy, label, use_gravity_ff=None)`: reinicia el estado adaptativo, fija `useFuzzyGains` y `useGravityFF`, corre la simulación completa, calcula las métricas de RMSE y devuelve todas las señales (referencia, trayectoria real, error, torque). Se llama una vez con `use_fuzzy=False, use_gravity_ff=False` (PID clásico, igual a `original.py`) y otra con `use_fuzzy=True, use_gravity_ff=True` (PID + Difuso), bajo las mismas condiciones iniciales, para poder comparar ambos controladores en las mismas gráficas.
 - `create_two_joint_robot_visual()`: carga y prepara el robot para visualización en PyBullet.
 - `animate_with_two_joint_robot(t, q)`: reproduce la trayectoria simulada en PyBullet.
 
@@ -127,7 +176,7 @@ classDiagram
 - `FuzzyPID.createMembershipFunctions()`: define las funciones de pertenencia.
 - `FuzzyPID.createRules()`: construye la base de reglas difusas.
 - `FuzzyPID.inference(error, dError)`: ejecuta la inferencia difusa.
-- `FuzzyPID.updateGains(KpBase, KiBase, KdBase, error, dError)`: actualiza las ganancias PID.
+- `FuzzyPID.updateGains(KpBase, KiBase, KdBase, error, dError)`: actualiza las ganancias PID. Se llama una vez por articulación, con el error y la derivada del error propios de cada una.
 
 ## Tecnologías y librerías utilizadas
 
@@ -178,8 +227,8 @@ Este proyecto está orientado al estudio de:
 
 - Cinemática de manipuladores 2R.
 - Modelado dinámico de robots.
-- Control PID.
-- Control difuso aplicado al ajuste de ganancias.
+- Control PID con compensación feedforward.
+- Control difuso aplicado al ajuste de ganancias, de forma independiente por articulación.
 - Seguimiento de trayectorias en espacio cartesiano.
 
 ## Nota
