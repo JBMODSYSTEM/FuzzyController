@@ -1,203 +1,187 @@
-# Documentación de `robot.py`
+# Proyecto del docente Python
 
-Este archivo describe de forma precisa el funcionamiento del script `robot.py`, que simula numéricamente un manipulador planar de 2 grados de libertad y luego lo visualiza en PyBullet.
+Este repositorio contiene una simulación en Python de un manipulador planar de 2 grados de libertad (2R) con seguimiento de trayectoria en el espacio cartesiano y control PID adaptativo difuso.
 
-## Objetivo del script
+El objetivo principal es mostrar, de forma didáctica, cómo un robot puede seguir una trayectoria geométrica predefinida mientras se calculan la cinemática, la dinámica y las señales de control necesarias para mantener el seguimiento.
 
-`robot.py` tiene dos funciones principales:
+## Panorama general
 
-1. Resolver la dinámica nominal de un robot planar 2R usando las ecuaciones de movimiento.
-2. Mostrar gráficamente la evolución de las articulaciones `q1` y `q2` en una ventana de PyBullet.
+El proyecto combina modelado matemático, control automático y visualización 3D para estudiar el comportamiento de un manipulador 2R. La simulación parte de una trayectoria de referencia, la transforma al espacio articular, evalúa el error y ajusta las ganancias PID mediante lógica difusa.
 
-El script no implementa control, ni lógica difusa, ni optimización de trayectorias. Solo calcula la respuesta libre del modelo bajo torques de entrada sinusoidales y la reproduce visualmente.
+## Qué hace el proyecto
 
-## Tecnologías utilizadas
+El archivo `robotmanipulador.py` concentra la simulación principal. En él se definen:
 
-- Python: lenguaje principal del script.
-- NumPy: operaciones numéricas, vectores, matrices y funciones trigonométricas.
-- SciPy (`solve_ivp`): integración numérica de ecuaciones diferenciales ordinarias.
-- PyBullet: motor de simulación y visualización 3D del robot.
-- `pybullet_data`: ruta de datos auxiliar de PyBullet.
-- `tempfile`, `os`, `time`: utilidades del sistema para crear el URDF temporal, manejar rutas y sincronizar la animación.
+- La descripción física del robot 2R.
+- Trayectorias de referencia en el plano cartesiano.
+- Cinemática directa e inversa.
+- Jacobiano del manipulador.
+- Modelo dinámico con inercia, Coriolis, gravedad y fricción.
+- Control PID para seguimiento de posición articular.
+- Ajuste difuso de ganancias PID.
+- Visualización de resultados y animación con PyBullet.
 
-## Estructura general del código
+El archivo `controllers/fuzzy_controller.py` implementa el sistema difuso que adapta las ganancias del PID en función del error y de la derivada del error.
 
-El archivo se divide en estas partes:
+## Metodologías utilizadas
 
-1. Importación de librerías.
-2. Definición de parámetros físicos nominales.
-3. Definición de torques de entrada.
-4. Construcción del modelo dinámico.
-5. Integración numérica de la dinámica.
-6. Construcción del robot visual en PyBullet.
-7. Animación de la trayectoria simulada.
-8. Punto de entrada principal del programa.
+- Modelado dinámico de manipuladores rígidos.
+- Cinemática directa e inversa para un robot planar 2R.
+- Seguimiento de trayectoria en espacio cartesiano y articular.
+- Control PID clásico con ajuste adaptativo difuso.
+- Integración numérica de ecuaciones diferenciales.
+- Validación visual con gráficas y animación 3D.
 
-## Parámetros físicos
+## Casos de uso
 
-El diccionario `params` contiene los valores nominales del manipulador:
+- Simular el seguimiento de una trayectoria triangular, circular o cuadrada.
+- Analizar el error articular y el error cartesiano durante la ejecución.
+- Observar cómo el controlador difuso modifica las ganancias PID.
+- Ver el movimiento del robot en PyBullet y comparar la referencia con la respuesta real.
 
-- `m1`, `m2`: masas de los dos eslabones.
-- `l1`, `l2`: longitudes de los eslabones.
-- `lc1`, `lc2`: distancias del centro de masa de cada eslabón.
-- `I1`, `I2`: momentos de inercia de los eslabones.
-- `b1`, `b2`: coeficientes de fricción viscosa.
-- `g`: aceleración de la gravedad.
+## Mapa general del sistema
 
-Estos parámetros alimentan todas las ecuaciones dinámicas del robot.
-
-## Torques de entrada
-
-La función `input_torque(t)` genera las señales excitadoras del sistema:
-
-- `tau1 = 1.50 sin(2π 0.50 t)`
-- `tau2 = 1.00 sin(2π 0.75 t)`
-
-Estas señales son los esfuerzos aplicados a las dos articulaciones y son los que impulsan el movimiento durante la simulación.
-
-## Modelo dinámico
-
-El modelo usa la ecuación estándar de manipuladores rígidos:
-
-$$
-M(q)\,\ddot{q} + C(q,\dot{q})\,\dot{q} + G(q) + F(\dot{q}) = \tau(t)
-$$
-
-Donde:
-
-- `M(q)` es la matriz de inercia.
-- `C(q, dq)` es la matriz de Coriolis y centrífuga.
-- `G(q)` es el vector de gravedad.
-- `F(dq)` es el vector de fricción viscosa.
-- `\tau(t)` es el vector de torques aplicados.
-
-### Matriz de inercia
-
-La función `inertia_matrix(q, p_)` construye `M(q)` a partir de `q1`, `q2` y los parámetros físicos.
-
-### Matriz de Coriolis y centrífuga
-
-La función `coriolis_matrix(q, dq, p_)` calcula los términos dependientes de la velocidad articular.
-
-### Vector de gravedad
-
-La función `gravity_vector(q, p_)` modela la influencia del campo gravitatorio sobre las articulaciones.
-
-### Vector de fricción viscosa
-
-La función `friction_vector(dq, p_)` representa la disipación proporcional a la velocidad angular de cada articulación.
-
-## Espacio de estados
-
-La función `robot_dynamics(t, x, p_)` define el modelo en forma de estado:
-
-- `x = [q1, q2, dq1, dq2]`
-
-A partir del estado actual:
-
-1. Extrae posiciones y velocidades articulares.
-2. Construye `M`, `C`, `G` y `F`.
-3. Evalúa los torques `tau(t)`.
-4. Resuelve la aceleración articular con:
-
-$$
-\ddot{q} = M(q)^{-1}[\tau - C(q,\dot{q})\dot{q} - G(q) - F(\dot{q})]
-$$
-
-5. Devuelve el vector de derivadas del estado:
-
-- `dq1`, `dq2`, `ddq1`, `ddq2`
-
-## Integración numérica
-
-La función `simulate_motion()` usa `scipy.integrate.solve_ivp` con método `RK45` para resolver la dinámica desde `t = 0` hasta `t = 5 s`.
-
-### Parámetros de integración
-
-- `Ts = 0.001`: paso de tiempo usado para construir la grilla de evaluación.
-- `Tf = 5.0`: tiempo final de simulación.
-- `t_eval`: vector temporal uniforme.
-- `x0 = [0, 0, 0, 0]`: condición inicial del sistema.
-
-La salida de `solve_ivp` contiene las trayectorias temporales de `q1`, `q2`, `dq1` y `dq2`.
-
-## Visualización en PyBullet
-
-La parte gráfica se implementa en `create_2r_robot_visual()` y `animate_trajectory(solution)`.
-
-### Entorno gráfico
-
-Primero se abre la conexión a PyBullet y se configura la escena:
-
-- Se usa `p.GUI` para mostrar la ventana 3D.
-- Se apaga la interfaz gráfica de debug con `p.COV_ENABLE_GUI, 0`.
-- Se establece gravedad cero porque el script aquí actúa como visualizador de la trayectoria calculada, no como simulación física completa del robot dentro de Bullet.
-
-### Suelo
-
-En lugar de cargar `plane.urdf`, el script crea un suelo simple como un bloque estático con `createCollisionShape` y `createVisualShape`. Esto evita depender de rutas externas de URDF del plano.
-
-### Modelo del robot
-
-El brazo 2R se construye como un URDF temporal escrito en la carpeta temporal del sistema:
-
-- `base_link`: base visual del robot.
-- `link1`: primer eslabón.
-- `link2`: segundo eslabón.
-- `joint1` y `joint2`: dos juntas revolutas.
-
-El URDF se diseña para que el movimiento sea vertical:
-
-- Las articulaciones rotan alrededor del eje `y`.
-- Los eslabones están alineados en el eje vertical del modelo.
-- La base está fija al suelo.
-
-### Animación
-
-La función `animate_trajectory(solution)`:
-
-1. Cierra cualquier conexión previa con PyBullet.
-2. Abre una nueva ventana gráfica.
-3. Llama a `create_2r_robot_visual()`.
-4. Lee las trayectorias `q1` y `q2` desde la solución numérica.
-5. Recorre cada instante temporal y actualiza los joints con `p.resetJointState()`.
-6. Avanza la simulación con `p.stepSimulation()`.
-7. Espera `Ts` segundos para que la animación se vea sincronizada.
-8. Cierra la conexión al terminar.
+```mermaid
+flowchart LR
+	A[Trayectoria cartesiana] --> B[Cinemática inversa]
+	B --> C[Referencia articular]
+	C --> D[Control PID]
+	E[Estado real del robot] --> D
+	D --> F[Torques de control]
+	F --> G[Modelo dinámico]
+	G --> E
+	D --> H[Ajuste difuso de Kp Ki Kd]
+	H --> D
+	G --> I[Gráficas y métricas]
+	G --> J[Visualización PyBullet]
+```
 
 ## Flujo de ejecución
 
-Cuando se ejecuta `robot.py` directamente:
+```mermaid
+sequenceDiagram
+	participant U as Usuario
+	participant S as robotmanipulador.py
+	participant F as FuzzyPID
+	participant M as Modelo dinámico
+	participant P as PyBullet
 
-1. Se llama a `simulate_motion()`.
-2. Se obtienen las trayectorias numéricas del robot.
-3. Se llama a `animate_trajectory(solution)`.
-4. PyBullet reproduce gráficamente el movimiento calculado.
-
-## Comportamiento esperado
-
-El script debe mostrar:
-
-- Un brazo 2R con base fija.
-- Movimiento vertical del manipulador.
-- Evolución suave de las articulaciones a lo largo del tiempo.
-- La misma respuesta nominal que produce el modelo dinámico en Python.
-
-## Dependencias necesarias
-
-Para ejecutar el proyecto se requiere instalar:
-
-```bash
-pip install numpy scipy pybullet
+	U->>S: Ejecuta la simulación
+	S->>S: Genera referencia cartesiana
+	S->>S: Calcula qd y dqd
+	S->>F: Ajusta ganancias PID
+	F-->>S: Kp, Ki, Kd actualizadas
+	S->>M: Integra la dinámica del robot
+	M-->>S: Estado actualizado
+	S->>P: Envía la configuración articular
+	S->>U: Muestra gráficas y métricas
 ```
 
-## Observaciones importantes
+## Diagrama de clases
 
-- `main.py` contiene el modelo dinámico original y también genera gráficas con Matplotlib.
-- `robot.py` reutiliza la misma formulación dinámica, pero añade visualización en PyBullet.
-- El URDF del robot se genera de forma temporal cada vez que se ejecuta el script.
-- El archivo visual no está pensado para un control en tiempo real del robot, sino para reproducir la trayectoria ya calculada.
+```mermaid
+classDiagram
+	class FuzzyPID {
+		+error
+		+dError
+		+deltaKp
+		+deltaKi
+		+deltaKd
+		+__init__()
+		+createMembershipFunctions()
+		+createRules()
+		+inference(error, dError)
+		+updateGains(KpBase, KiBase, KdBase, error, dError)
+	}
 
-## Resumen
+	FuzzyPID --> error
+	FuzzyPID --> dError
+	FuzzyPID --> deltaKp
+	FuzzyPID --> deltaKi
+	FuzzyPID --> deltaKd
+```
 
-`robot.py` implementa un simulador nominal de un robot planar 2R con torques sinusoidales, resuelve sus ecuaciones de movimiento mediante integración numérica y luego anima la trayectoria en PyBullet. Su función principal es mostrar visualmente el comportamiento del manipulador de forma clara y reproducible.
+## Funciones principales
+
+### `robotmanipulador.py`
+
+- `circular_reference(t, p)`: genera una trayectoria circular en el plano cartesiano.
+- `triangular_reference(t, p)`: genera una trayectoria triangular periódica.
+- `cuadratic_reference(t, p)`: genera una trayectoria cuadrada periódica.
+- `inverse_kinematics_2r(x, y, p, elbow)`: calcula los ángulos articulares a partir de una posición deseada.
+- `forward_kinematics_2r(q, p)`: obtiene la posición cartesiana del efector final.
+- `jacobian_2r(q, p)`: calcula la matriz Jacobiana del manipulador.
+- `joint_reference(t, p)`: convierte la referencia cartesiana a referencia articular.
+- `inertia_matrix(q, p)`: construye la matriz de inercia del robot.
+- `coriolis_matrix(q, dq, p)`: calcula los efectos de Coriolis y centrífugos.
+- `gravity_vector(q, p)`: calcula el vector de gravedad.
+- `friction_vector(dq, p)`: modela la fricción viscosa.
+- `pid_controller(t, q, dq, integral_error, p)`: calcula los torques PID con ajuste difuso.
+- `robot_dynamics_pid(t, x, p)`: define el sistema de ecuaciones diferenciales de estado.
+- `create_two_joint_robot_visual()`: carga y prepara el robot para visualización en PyBullet.
+- `animate_with_two_joint_robot(t, q)`: reproduce la trayectoria simulada en PyBullet.
+
+### `controllers/fuzzy_controller.py`
+
+- `FuzzyPID.__init__()`: inicializa el sistema difuso.
+- `FuzzyPID.createMembershipFunctions()`: define las funciones de pertenencia.
+- `FuzzyPID.createRules()`: construye la base de reglas difusas.
+- `FuzzyPID.inference(error, dError)`: ejecuta la inferencia difusa.
+- `FuzzyPID.updateGains(KpBase, KiBase, KdBase, error, dError)`: actualiza las ganancias PID.
+
+## Tecnologías y librerías utilizadas
+
+- `numpy`: cálculo numérico y manejo de arreglos.
+- `scipy.integrate.solve_ivp`: integración numérica del modelo dinámico.
+- `matplotlib`: gráficas de trayectoria, error y torques.
+- `pybullet`: visualización y animación 3D del robot.
+- `pybullet_data`: recursos auxiliares para la escena física.
+- `scikit-fuzzy`: implementación del controlador difuso.
+
+## Estructura del proyecto
+
+```mermaid
+flowchart TD
+	R[README.md] --> M[robotmanipulador.py]
+	R --> C[controllers/fuzzy_controller.py]
+	R --> A[assets/]
+	A --> P1[franka_panda/]
+	A --> P2[two_joint_robot/]
+	C --> F[FuzzyPID]
+	M --> T[Trayectorias]
+	M --> D[Modelo dinámico]
+	M --> V[PyBullet y gráficas]
+```
+
+- `robotmanipulador.py`: simulación principal del manipulador 2R.
+- `controllers/fuzzy_controller.py`: controlador PID difuso.
+- `assets/`: modelos URDF y recursos de visualización.
+- `README.md`: documentación general del proyecto.
+
+## Requisitos
+
+Se recomienda usar Python 3.10 o superior y tener instaladas las dependencias anteriores. Si el entorno no las incluye, pueden instalarse con pip.
+
+## Ejecución
+
+Ejecuta el script principal para lanzar la simulación:
+
+```bash
+python robotmanipulador.py
+```
+
+Al terminar, se mostrarán las gráficas de seguimiento y la animación del robot en PyBullet.
+
+## Alcance académico
+
+Este proyecto está orientado al estudio de:
+
+- Cinemática de manipuladores 2R.
+- Modelado dinámico de robots.
+- Control PID.
+- Control difuso aplicado al ajuste de ganancias.
+- Seguimiento de trayectorias en espacio cartesiano.
+
+## Nota
+
+La documentación está pensada para una visión general. El detalle matemático y de implementación se encuentra en los scripts fuente.

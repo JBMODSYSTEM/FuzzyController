@@ -58,7 +58,28 @@ KpBase = np.diag([120.0, 80.0])
 KdBase = np.diag([25.0, 18.0])
 KiBase = np.diag([20.0, 12.0])
 
+# Ganancias adaptativas (inicialmente iguales a las nominales)
+
+Kp = KpBase.copy()
+Ki = KiBase.copy()
+Kd = KdBase.copy()
+
+# Tiempo entre actualizaciones del controlador difuso (s)
+fuzzyUpdateTime = 0.01
+
+# Ultima actualización del controlador difuso (s)
+lastFuzzyUpdate = -np.inf
+
 integral_limit = np.array([2.0, 2.0])
+
+# Interruptor que decide si el bloque difuso ajusta Kp, Ki, Kd (True)
+# o si se usan las ganancias base fijas, es decir, un PID clásico (False).
+useFuzzyGains = True
+
+# Interruptor que decide si se suma el feedforward de gravedad G(qd) al torque.
+# El original.py que entregaste al docente NO tenia este termino, por lo que
+# para replicar exactamente esa ley de control lo dejamos en False en esa corrida.
+useGravityFF = True
 
 # ============================================================
 # Circular Cartesian reference
@@ -281,8 +302,8 @@ def joint_reference(t, p):
     
     # xd, yd, dxd, dyd = circular_reference(t, p)
 
-    # xd, yd, dxd, dyd = triangular_reference(t, p)
-    xd, yd, dxd, dyd = cuadratic_reference(t, p) 
+    xd, yd, dxd, dyd = triangular_reference(t, p)
+    # xd, yd, dxd, dyd = cuadratic_reference(t, p) 
 
     # Convertimos la posición deseada del extremo del robot en ángulos articulares usando la cinemática inversa.
     qd = inverse_kinematics_2r(xd, yd, p, elbow="down") # donde "elbow" indica la configuración del codo (hacia abajo o hacia arriba) para la cinemática inversa.
@@ -407,8 +428,15 @@ def friction_vector(dq, p):
 # PID controller
 # ============================================================
 fuzzyPID = FuzzyPID()
+print("Fuzzy PID controller initialized.")
 
 def pid_controller(t, q, dq, integral_error, p):
+
+    global Kp, Ki, Kd
+    global lastFuzzyUpdate
+    global useFuzzyGains
+    global useGravityFF
+
     qd, dqd, pd = joint_reference(t, p)
 
     # Error de posición: diferencia entre lo deseado y lo que realmente tiene el robot.
@@ -416,33 +444,61 @@ def pid_controller(t, q, dq, integral_error, p):
     # Error de velocidad: mide si las juntas van más rápido o más lento de lo esperado.
     de = dqd - dq
 
-    kp1, ki1, kd1 = fuzzyPID.updateGains(KpBase[0,0], KiBase[0,0], KdBase[0,0], e[0], de[0])
-    kp2, ki2, kd2 = fuzzyPID.updateGains(KpBase[1,1], KiBase[1,1], KdBase[1,1], e[1], de[1])
+    if useFuzzyGains and (t - lastFuzzyUpdate) >= fuzzyUpdateTime:
 
-    Kp = np.diag([kp1, kp2])
-    Ki = np.diag([ki1, ki2])
-    Kd = np.diag([kd1, kd2])
+        lastFuzzyUpdate = t
+        eNorm1 = np.clip(e[0]/0.20,-1,1)
+        deNorm1 = np.clip(de[0]/0.50,-1,1)
 
-    # Kp = KpBase * (1 + alpha * deltaKp)
+        eNorm2 = np.clip(e[1]/0.20, -1, 1)
+        deNorm2 = np.clip(de[1]/0.50, -1, 1)
+
+
+        kp1, ki1, kd1 = fuzzyPID.updateGains(KpBase[0,0], KiBase[0,0], KdBase[0,0], eNorm1, deNorm1)
+        kp2, ki2, kd2 = fuzzyPID.updateGains(KpBase[1,1], KiBase[1,1], KdBase[1,1], eNorm2, deNorm2)
+
+        # Limiramos las ganancias adaptativas para que no se vuelvan negativas ni demasiado grandes.
+
+        kp1 = np.clip(kp1, 0.5*KpBase[0,0], 1.5*KpBase[0,0])
+        ki1 = np.clip(ki1, 0.5*KiBase[0,0], 2.0*KiBase[0,0])
+        kd1 = np.clip(kd1, 0.5*KdBase[0,0], 2.0*KdBase[0,0])
+
+        kp2 = np.clip(kp2, 0.5*KpBase[1,1], 1.5*KpBase[1,1])
+        ki2 = np.clip(ki2, 0.5*KiBase[1,1], 2.0*KiBase[1,1])
+        kd2 = np.clip(kd2, 0.5*KdBase[1,1], 2.0*KdBase[1,1])
+        # Kp = KpBase * (1 + alpha * deltaKp)
+    
+        Kp = np.diag([kp1, kp2])
+        Ki = np.diag([ki1, ki2])
+        Kd = np.diag([kd1, kd2])
 
     # Parte integral: acumula error para reducir residuo permanente.
     integral_error += e * Ts
     integral_error = np.clip(integral_error, -integral_limit, integral_limit)
 
     # Ley PID: calcula el torque que se aplicará a cada articulación.
+    # El feedforward de gravedad es una mejora que original.py no tenia;
+    # se puede desactivar (useGravityFF=False) para replicar esa ley de control.
     tau = Kp @ e + Kd @ de + Ki @ integral_error
+    if useGravityFF:
+        G_ff = gravity_vector(qd, p)
+        tau = tau + G_ff
 
     return tau, integral_error, qd, dqd, pd
+
 
 # ============================================================
 # State-space dynamic model with PID controller
 # ============================================================
+
+tauHistory = []
 
 def robot_dynamics_pid(t, x, p):
     """
     State vector:
         x = [q1, q2, dq1, dq2, int_e1, int_e2]
     """
+    global tauHistory
 
     q = x[0:2]
     dq = x[2:4]
@@ -451,6 +507,8 @@ def robot_dynamics_pid(t, x, p):
     tau, integral_error_new, qd, dqd, pd = pid_controller(
         t, q, dq, integral_error, p
     )
+
+    tauHistory.append(tau.copy())
 
     # Con esos torques, el modelo dinámico calcula cómo acelera el robot.
     M = inertia_matrix(q, p)
@@ -479,118 +537,170 @@ Ts = 0.001
 Tf = 10.0
 t_eval = np.arange(0.0, Tf + Ts, Ts)
 
-# Condición inicial cercana a la referencia inicial
-# Calculamos los ángulos y velocidades articulares iniciales basándonos en la referencia circular en t=0.
-qd0, dqd0, pd0 = joint_reference(0.0, params)
-
-q1_0 = qd0[0]
-q2_0 = qd0[1]
-dq1_0 = 0.0
-dq2_0 = 0.0
-int_e1_0 = 0.0
-int_e2_0 = 0.0
-
-x0 = np.array([
-    q1_0,
-    q2_0,
-    dq1_0,
-    dq2_0,
-    int_e1_0,
-    int_e2_0
-])
-
 
 # ============================================================
-# Numerical simulation
+# run_simulation: ejecuta una simulación completa con un
+# controlador dado (PID clásico o PID + Difuso) y devuelve
+# todas las señales necesarias para comparar.
 # ============================================================
 
-solution = solve_ivp(
-    fun=lambda t, x: robot_dynamics_pid(t, x, params),
-    t_span=(0.0, Tf),
-    y0=x0,
-    t_eval=t_eval,
-    method="RK45",
-    rtol=1e-8,
-    atol=1e-10
-)
+def run_simulation(use_fuzzy, label, use_gravity_ff=None):
 
+    global Kp, Ki, Kd, lastFuzzyUpdate, tauHistory, useFuzzyGains, useGravityFF
 
-# ============================================================
-# Extract results
-# ============================================================
+    # Por defecto, el feedforward de gravedad va ligado a si usamos difuso o no:
+    # PID clasico (original.py) = sin feedforward; PID+Difuso = con feedforward.
+    # Se puede forzar explicitamente pasando use_gravity_ff=True/False.
+    if use_gravity_ff is None:
+        use_gravity_ff = use_fuzzy
 
-t = solution.t
+    # Reiniciamos el estado adaptativo para que ambas simulaciones
+    # arranquen exactamente en las mismas condiciones.
+    useFuzzyGains = use_fuzzy
+    useGravityFF = use_gravity_ff
+    Kp = KpBase.copy()
+    Ki = KiBase.copy()
+    Kd = KdBase.copy()
+    lastFuzzyUpdate = -np.inf
+    tauHistory = []
 
-q1 = solution.y[0, :]
-q2 = solution.y[1, :]
-dq1 = solution.y[2, :]
-dq2 = solution.y[3, :]
+    # Condición inicial cercana a la referencia inicial.
+    qd0, dqd0, pd0 = joint_reference(0.0, params)
 
-q = np.vstack((q1, q2)).T
-dq = np.vstack((dq1, dq2)).T
+    x0 = np.array([
+        qd0[0],
+        qd0[1],
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    ])
 
-N = len(t)
-
-qd = np.zeros((N, 2))
-dqd = np.zeros((N, 2))
-p_ref = np.zeros((N, 2))
-p_real = np.zeros((N, 2))
-tau = np.zeros((N, 2))
-error_q = np.zeros((N, 2))
-error_xy = np.zeros((N, 2))
-
-integral_error_dummy = np.zeros(2)
-
-for k in range(N):
-    qd[k, :], dqd[k, :], p_ref[k, :] = joint_reference(t[k], params)
-    p_real[k, :] = forward_kinematics_2r(q[k, :], params)
-
-    error_q[k, :] = qd[k, :] - q[k, :]
-    error_xy[k, :] = p_ref[k, :] - p_real[k, :]
-
-    tau[k, :], _, _, _, _ = pid_controller(
-        t[k],
-        q[k, :],
-        dq[k, :],
-        integral_error_dummy,
-        params
+    solution = solve_ivp(
+        fun=lambda t, x: robot_dynamics_pid(t, x, params),
+        t_span=(0.0, Tf),
+        y0=x0,
+        t_eval=t_eval,
+        method="RK45",
+        rtol=1e-8,
+        atol=1e-10
     )
 
-tau1 = tau[:, 0]
-tau2 = tau[:, 1]
+    t_sol = solution.t
 
-rmse_q1 = np.sqrt(np.mean(error_q[:, 0] ** 2))
-rmse_q2 = np.sqrt(np.mean(error_q[:, 1] ** 2))
+    q_sol = np.vstack((solution.y[0, :], solution.y[1, :])).T
+    dq_sol = np.vstack((solution.y[2, :], solution.y[3, :])).T
 
-rmse_x = np.sqrt(np.mean(error_xy[:, 0] ** 2))
-rmse_y = np.sqrt(np.mean(error_xy[:, 1] ** 2))
-rmse_xy = np.sqrt(np.mean(np.sum(error_xy**2, axis=1)))
+    N = len(t_sol)
+
+    qd_arr = np.zeros((N, 2))
+    dqd_arr = np.zeros((N, 2))
+    p_ref_arr = np.zeros((N, 2))
+    p_real_arr = np.zeros((N, 2))
+    tau_arr = np.zeros((N, 2))
+    error_q_arr = np.zeros((N, 2))
+    error_xy_arr = np.zeros((N, 2))
+
+    integral_error_dummy = np.zeros(2)
+
+    # Nota: como useFuzzyGains ya quedó fijo arriba, este recorrido
+    # solo recalcula qd/dqd/p_ref/p_real/tau para graficar; no vuelve
+    # a cambiar el modo de ganancias.
+    for k in range(N):
+        qd_arr[k, :], dqd_arr[k, :], p_ref_arr[k, :] = joint_reference(t_sol[k], params)
+        p_real_arr[k, :] = forward_kinematics_2r(q_sol[k, :], params)
+
+        error_q_arr[k, :] = qd_arr[k, :] - q_sol[k, :]
+        error_xy_arr[k, :] = p_ref_arr[k, :] - p_real_arr[k, :]
+
+        tau_arr[k, :], _, _, _, _ = pid_controller(
+            t_sol[k],
+            q_sol[k, :],
+            dq_sol[k, :],
+            integral_error_dummy,
+            params
+        )
+
+    rmse = {
+        "q1": np.sqrt(np.mean(error_q_arr[:, 0] ** 2)),
+        "q2": np.sqrt(np.mean(error_q_arr[:, 1] ** 2)),
+        "x": np.sqrt(np.mean(error_xy_arr[:, 0] ** 2)),
+        "y": np.sqrt(np.mean(error_xy_arr[:, 1] ** 2)),
+        "xy": np.sqrt(np.mean(np.sum(error_xy_arr ** 2, axis=1))),
+        "tau1_max": np.max(np.abs(tau_arr[:, 0])),
+        "tau2_max": np.max(np.abs(tau_arr[:, 1])),
+    }
+
+    print("============================================================")
+    print(f"2R ROBOT TRAJECTORY TRACKING - {label}")
+    print("============================================================")
+    print(f"Sampling time              = {Ts:.6f} s")
+    print(f"Final time                 = {Tf:.6f} s")
+    print(f"RMSE q1                    = {rmse['q1']:.6f} rad")
+    print(f"RMSE q2                    = {rmse['q2']:.6f} rad")
+    print(f"RMSE x                     = {rmse['x']:.6f} m")
+    print(f"RMSE y                     = {rmse['y']:.6f} m")
+    print(f"RMSE Cartesian             = {rmse['xy']:.6f} m")
+    print(f"Max |tau1|                 = {rmse['tau1_max']:.6f} N m")
+    print(f"Max |tau2|                 = {rmse['tau2_max']:.6f} N m")
+    print("============================================================")
+
+    return {
+        "label": label,
+        "t": t_sol,
+        "q": q_sol,
+        "dq": dq_sol,
+        "qd": qd_arr,
+        "p_ref": p_ref_arr,
+        "p_real": p_real_arr,
+        "tau": tau_arr,
+        "error_q": error_q_arr,
+        "error_xy": error_xy_arr,
+        "rmse": rmse,
+    }
+
+
+# ============================================================
+# Ejecutamos los dos controladores bajo las mismas condiciones
+# ============================================================
+
+res_pid = run_simulation(
+    use_fuzzy=False,
+    use_gravity_ff=False,
+    label="PID clasico (codigo original: ganancias fijas, sin feedforward)"
+)
+res_fuzzy = run_simulation(
+    use_fuzzy=True,
+    use_gravity_ff=True,
+    label="PID + Difuso (ganancias adaptativas + feedforward de gravedad)"
+)
 
 print("============================================================")
-print("2R ROBOT PID CIRCULAR TRAJECTORY TRACKING")
+print("COMPARACION PID vs PID + DIFUSO")
 print("============================================================")
-print(f"Sampling time              = {Ts:.6f} s")
-print(f"Final time                 = {Tf:.6f} s")
-print(f"RMSE q1                    = {rmse_q1:.6f} rad")
-print(f"RMSE q2                    = {rmse_q2:.6f} rad")
-print(f"RMSE x                     = {rmse_x:.6f} m")
-print(f"RMSE y                     = {rmse_y:.6f} m")
-print(f"RMSE Cartesian             = {rmse_xy:.6f} m")
-print(f"Max |tau1|                 = {np.max(np.abs(tau1)):.6f} N m")
-print(f"Max |tau2|                 = {np.max(np.abs(tau2)):.6f} N m")
+print(f"{'Metrica':<28}{'PID':>15}{'PID+Difuso':>15}")
+print(f"{'RMSE q1 [rad]':<28}{res_pid['rmse']['q1']:>15.6f}{res_fuzzy['rmse']['q1']:>15.6f}")
+print(f"{'RMSE q2 [rad]':<28}{res_pid['rmse']['q2']:>15.6f}{res_fuzzy['rmse']['q2']:>15.6f}")
+print(f"{'RMSE x [m]':<28}{res_pid['rmse']['x']:>15.6f}{res_fuzzy['rmse']['x']:>15.6f}")
+print(f"{'RMSE y [m]':<28}{res_pid['rmse']['y']:>15.6f}{res_fuzzy['rmse']['y']:>15.6f}")
+print(f"{'RMSE cartesiano [m]':<28}{res_pid['rmse']['xy']:>15.6f}{res_fuzzy['rmse']['xy']:>15.6f}")
+print(f"{'Max |tau1| [N m]':<28}{res_pid['rmse']['tau1_max']:>15.6f}{res_fuzzy['rmse']['tau1_max']:>15.6f}")
+print(f"{'Max |tau2| [N m]':<28}{res_pid['rmse']['tau2_max']:>15.6f}{res_fuzzy['rmse']['tau2_max']:>15.6f}")
 print("============================================================")
 
 
 # ============================================================
-# Plots
+# Plots: referencia, PID y PID+Difuso siempre en la misma gráfica
 # ============================================================
 
+# --- Trayectoria cartesiana del efector final ---
 plt.figure(figsize=(6, 6))
-plt.plot(p_ref[:, 0], p_ref[:, 1], "k--", linewidth=2, label="Circular reference")
-plt.plot(p_real[:, 0], p_real[:, 1], linewidth=1.8, label="PID tracking")
+plt.plot(res_pid["p_ref"][:, 0], res_pid["p_ref"][:, 1], "k--", linewidth=2, label="Referencia")
+plt.plot(res_pid["p_real"][:, 0], res_pid["p_real"][:, 1], linewidth=1.8, label="PID (original)")
+plt.plot(res_fuzzy["p_real"][:, 0], res_fuzzy["p_real"][:, 1], linewidth=1.8, label="PID + Difuso")
 plt.xlabel("x [m]")
 plt.ylabel("y [m]")
-plt.title("End-Effector Circular Trajectory Tracking")
+plt.title("End-Effector Trajectory Tracking: Referencia vs PID vs PID+Difuso")
 plt.axis("equal")
 plt.grid(True)
 plt.legend()
@@ -598,55 +708,81 @@ plt.tight_layout()
 plt.show()
 
 
+# --- Posición articular q1 ---
 plt.figure(figsize=(10, 5))
-plt.plot(t, qd[:, 0], "k--", linewidth=2, label=r"$q_{1d}(t)$")
-plt.plot(t, q1, linewidth=1.5, label=r"$q_1(t)$")
-plt.plot(t, qd[:, 1], "r--", linewidth=2, label=r"$q_{2d}(t)$")
-plt.plot(t, q2, linewidth=1.5, label=r"$q_2(t)$")
+plt.plot(res_pid["t"], res_pid["qd"][:, 0], "k--", linewidth=2, label=r"$q_{1d}(t)$ referencia")
+plt.plot(res_pid["t"], res_pid["q"][:, 0], linewidth=1.5, label=r"$q_1(t)$ PID")
+plt.plot(res_fuzzy["t"], res_fuzzy["q"][:, 0], linewidth=1.5, label=r"$q_1(t)$ PID+Difuso")
 plt.xlabel("Time [s]")
 plt.ylabel("Joint position [rad]")
-plt.title("Joint Position Tracking")
+plt.title("Joint 1 Position Tracking: Referencia vs PID vs PID+Difuso")
 plt.grid(True)
 plt.legend()
 plt.tight_layout()
 plt.show()
 
 
+# --- Posición articular q2 ---
 plt.figure(figsize=(10, 5))
-plt.plot(t, error_q[:, 0], linewidth=1.5, label=r"$e_{q1}(t)$")
-plt.plot(t, error_q[:, 1], linewidth=1.5, label=r"$e_{q2}(t)$")
+plt.plot(res_pid["t"], res_pid["qd"][:, 1], "k--", linewidth=2, label=r"$q_{2d}(t)$ referencia")
+plt.plot(res_pid["t"], res_pid["q"][:, 1], linewidth=1.5, label=r"$q_2(t)$ PID")
+plt.plot(res_fuzzy["t"], res_fuzzy["q"][:, 1], linewidth=1.5, label=r"$q_2(t)$ PID+Difuso")
+plt.xlabel("Time [s]")
+plt.ylabel("Joint position [rad]")
+plt.title("Joint 2 Position Tracking: Referencia vs PID vs PID+Difuso")
+plt.grid(True)
+plt.legend()
+plt.tight_layout()
+plt.show()
+
+
+# --- Error articular (q1 y q2) ---
+plt.figure(figsize=(10, 5))
+plt.plot(res_pid["t"], res_pid["error_q"][:, 0], linewidth=1.5, label=r"$e_{q1}(t)$ PID")
+plt.plot(res_fuzzy["t"], res_fuzzy["error_q"][:, 0], linewidth=1.5, label=r"$e_{q1}(t)$ PID+Difuso")
+plt.plot(res_pid["t"], res_pid["error_q"][:, 1], linewidth=1.5, label=r"$e_{q2}(t)$ PID")
+plt.plot(res_fuzzy["t"], res_fuzzy["error_q"][:, 1], linewidth=1.5, label=r"$e_{q2}(t)$ PID+Difuso")
 plt.xlabel("Time [s]")
 plt.ylabel("Joint error [rad]")
-plt.title("Joint Tracking Error")
+plt.title("Joint Tracking Error: PID vs PID+Difuso")
 plt.grid(True)
 plt.legend()
 plt.tight_layout()
 plt.show()
 
 
+# --- Error cartesiano (x, y) ---
 plt.figure(figsize=(10, 5))
-plt.plot(t, error_xy[:, 0], linewidth=1.5, label=r"$e_x(t)$")
-plt.plot(t, error_xy[:, 1], linewidth=1.5, label=r"$e_y(t)$")
+plt.plot(res_pid["t"], res_pid["error_xy"][:, 0], linewidth=1.5, label=r"$e_x(t)$ PID")
+plt.plot(res_fuzzy["t"], res_fuzzy["error_xy"][:, 0], linewidth=1.5, label=r"$e_x(t)$ PID+Difuso")
+plt.plot(res_pid["t"], res_pid["error_xy"][:, 1], linewidth=1.5, label=r"$e_y(t)$ PID")
+plt.plot(res_fuzzy["t"], res_fuzzy["error_xy"][:, 1], linewidth=1.5, label=r"$e_y(t)$ PID+Difuso")
 plt.xlabel("Time [s]")
 plt.ylabel("Cartesian error [m]")
-plt.title("Cartesian Tracking Error")
+plt.title("Cartesian Tracking Error: PID vs PID+Difuso")
 plt.grid(True)
 plt.legend()
 plt.tight_layout()
 plt.show()
 
 
+# --- Torques de control ---
 plt.figure(figsize=(10, 5))
-plt.plot(t, tau1, linewidth=1.5, label=r"$\tau_1(t)$")
-plt.plot(t, tau2, linewidth=1.5, label=r"$\tau_2(t)$")
+plt.plot(res_pid["t"], res_pid["tau"][:, 0], linewidth=1.5, label=r"$\tau_1(t)$ PID")
+plt.plot(res_fuzzy["t"], res_fuzzy["tau"][:, 0], linewidth=1.5, label=r"$\tau_1(t)$ PID+Difuso")
+plt.plot(res_pid["t"], res_pid["tau"][:, 1], linewidth=1.5, label=r"$\tau_2(t)$ PID")
+plt.plot(res_fuzzy["t"], res_fuzzy["tau"][:, 1], linewidth=1.5, label=r"$\tau_2(t)$ PID+Difuso")
 plt.xlabel("Time [s]")
 plt.ylabel("Torque [N m]")
-plt.title("PID Control Torques")
+plt.title("Control Torques: PID vs PID+Difuso")
 plt.grid(True)
 plt.legend()
 plt.tight_layout()
 plt.show()
-''''''
+
+# Variables usadas por la sección de PyBullet (usa la corrida con difuso).
+t = res_fuzzy["t"]
+q = res_fuzzy["q"]
 
 # ============================================================
 # PyBullet visualization with TwoJointRobot_w_fixedJoints
@@ -766,4 +902,4 @@ def animate_with_two_joint_robot(t, q):
     p.disconnect()
 
 
-# animate_with_two_joint_robot(t, q)
+animate_with_two_joint_robot(t, q)
