@@ -1,52 +1,166 @@
 # Proyecto del docente Python
 
-Este repositorio contiene una simulación en Python de un manipulador planar de 2 grados de libertad (2R) con seguimiento de trayectoria en el espacio cartesiano y control PID adaptativo difuso.
+Este repositorio presenta una implementación en Python de un manipulador planar de dos grados de libertad (2R) para el estudio del seguimiento de trayectoria, el modelado cinemático y dinámico, y el diseño de controladores de posición. El proyecto combina teoría de robótica, control automático y simulación numérica con el fin de comparar dos estrategias de control bajo condiciones equivalentes.
 
-El objetivo principal es mostrar, de forma didáctica, cómo un robot puede seguir una trayectoria geométrica predefinida mientras se calculan la cinemática, la dinámica y las señales de control necesarias para mantener el seguimiento.
+## Objetivo general
 
-## Panorama general
+Desarrollar y validar un modelo matemático del robot 2R, implementar dos estrategias de control para el seguimiento de trayectoria y comparar su desempeño mediante indicadores cuantitativos obtenidos en simulación.
 
-El proyecto combina modelado matemático, control automático y visualización 3D para estudiar el comportamiento de un manipulador 2R. La simulación parte de una trayectoria de referencia, la transforma al espacio articular, evalúa el error de cada articulación por separado y ajusta las ganancias PID de cada una mediante lógica difusa, sumando además un término de compensación de gravedad (feedforward).
+## Enfoque metodológico
 
-El script compara dos controladores bajo las mismas condiciones:
+El trabajo se desarrolló bajo un enfoque cuantitativo y un diseño experimental basado en simulación. La comparación entre controladores se realizó sobre las mismas condiciones iniciales, la misma trayectoria de referencia y los mismos parámetros del modelo dinámico. La validación se centró en variables medibles como el error de seguimiento, el error cartesiano, los torques aplicados y la capacidad del sistema para reproducir la referencia en el tiempo.
 
-- **PID clásico**: replica exactamente la ley de control de `original.py` (ganancias fijas, sin feedforward de gravedad) — es el mismo controlador que se le entregó inicialmente al docente.
-- **PID + Difuso**: ganancias adaptativas por articulación mediante lógica difusa, más el feedforward de gravedad.
+La metodología siguió cuatro etapas principales:
 
-## Qué hace el proyecto
+1. Modelado cinemático y dinámico del robot 2R.
+2. Diseño de controladores PID clásico y PID adaptativo difuso.
+3. Integración del modelo y los controladores en Python, con visualización en PyBullet.
+4. Evaluación comparativa mediante métricas como RMSE y gráficas de desempeño.
 
-El archivo `robotmanipulador.py` concentra la simulación principal. En él se definen:
+## Qué incorpora este proyecto
 
-- La descripción física del robot 2R.
-- Trayectorias de referencia en el plano cartesiano.
-- Cinemática directa e inversa.
-- Jacobiano del manipulador.
-- Modelo dinámico con inercia, Coriolis, gravedad y fricción.
-- Control PID para seguimiento de posición articular, con compensación (feedforward) del término de gravedad.
-- Ajuste difuso de ganancias PID, calculado de forma independiente para cada articulación.
-- Visualización de resultados y animación con PyBullet.
+El proyecto permite:
 
-El archivo `controllers/fuzzy_controller.py` implementa el sistema difuso que adapta las ganancias del PID en función del error y de la derivada del error. La misma instancia de `FuzzyPID` se invoca una vez por articulación, cada vez con el error y la derivada del error propios de esa articulación.
+- construir el modelo cinemático directo e inverso del manipulador 2R;
+- obtener el modelo dinámico mediante el formalismo de Euler-Lagrange;
+- implementar un controlador PID clásico con ganancias fijas;
+- implementar un controlador PID adaptativo basado en lógica difusa tipo Mamdani;
+- incorporar compensación gravitacional mediante un feedforward del vector de gravedad;
+- simular el seguimiento de trayectoria y comparar resultados entre ambos controladores;
+- visualizar el movimiento del robot en un ambiente de simulación física.
 
-## Metodologías utilizadas
+## Estructura del proyecto
 
-- Modelado dinámico de manipuladores rígidos.
-- Cinemática directa e inversa para un robot planar 2R.
-- Seguimiento de trayectoria en espacio cartesiano y articular.
-- Control PID clásico con ajuste adaptativo difuso independiente por articulación.
-- Compensación feedforward del par gravitacional.
-- Integración numérica de ecuaciones diferenciales.
-- Validación visual con gráficas y animación 3D.
+- robotmanipulador.py: archivo principal con la simulación, el modelo dinámico, la cinemática, las trayectorias de referencia, los controladores y la generación de resultados.
+- controllers/fuzzy_controller.py: implementación del controlador difuso que ajusta las ganancias PID en función del error y de la derivada del error.
+- assets/: recursos visuales y modelos utilizados por la simulación, incluyendo archivos URDF.
+- Metodologia.md: documento con la base metodológica y explicaciones más formales del desarrollo del proyecto.
 
-## Casos de uso
+## Modelado del robot
 
-- Simular el seguimiento de una trayectoria triangular, circular o cuadrada.
-- Analizar el error articular y el error cartesiano durante la ejecución.
-- Observar cómo el controlador difuso modifica las ganancias PID de cada articulación.
-- **Comparar el PID clásico (ganancias fijas) contra el PID + Difuso (ganancias adaptativas)**, ambos ejecutados bajo las mismas condiciones, graficando siempre las tres señales juntas: referencia, PID y PID+Difuso.
-- Ver el movimiento del robot en PyBullet y comparar la referencia con la respuesta real.
+### Cinemática directa e inversa
 
-## Mapa general del sistema
+El manipulador se modela como un robot planar de dos eslabones. A partir de la convención de Denavit-Hartenberg se obtiene la cinemática directa que relaciona los ángulos articulares con la posición del efector final:
+
+$$
+x = l_1\cos q_1 + l_2\cos(q_1 + q_2)
+$$
+
+$$
+y = l_1\sin q_1 + l_2\sin(q_1 + q_2)
+$$
+
+También se implementa la cinemática inversa para calcular los ángulos articulares necesarios a partir de una posición deseada en el espacio cartesiano.
+
+### Modelo dinámico
+
+El modelo dinámico se obtiene con el formalismo de Euler-Lagrange y se expresa como:
+
+$$
+D(q)\ddot{q} + C(q,\dot{q})\dot{q} + G(q) + F(\dot{q}) = \tau
+$$
+
+donde:
+
+- $D(q)$ es la matriz de inercia;
+- $C(q,\dot{q})$ representa los efectos de Coriolis y centrífugos;
+- $G(q)$ es el vector de gravedad;
+- $F(\dot{q})$ modela la fricción viscosa;
+- $\tau$ es el vector de torques aplicado a las articulaciones.
+
+## Diseño de controladores
+
+### Controlador PID clásico
+
+El controlador clásico utiliza una ley de control del tipo:
+
+$$
+\tau = K_p e + K_d \dot{e} + K_i \int e\,dt
+$$
+
+donde $e = q_d - q$ es el error articular y $\dot{e} = \dot{q}_d - \dot{q}$ es la derivada del error.
+
+### Controlador PID adaptativo difuso
+
+La segunda estrategia incorpora lógica difusa tipo Mamdani para ajustar en tiempo real las ganancias $K_p$, $K_i$ y $K_d$ de cada articulación. El sistema difuso recibe como entradas el error y la derivada del error, y produce incrementos de ganancia que modifican la respuesta del controlador de forma adaptativa.
+
+Además, se agrega un término de compensación gravitacional:
+
+$$
+\tau_{ff} = G(q_d)
+$$
+
+que reduce la carga de control en regiones donde la gravedad tiene mayor impacto sobre el movimiento del robot.
+
+## Validación y resultados
+
+La verificación del sistema se realizó mediante simulación. Se compararon dos configuraciones bajo las mismas condiciones:
+
+- PID clásico: ganancias fijas y sin compensación gravitacional.
+- PID difuso con compensación gravitacional: ganancias adaptativas y feedforward de gravedad.
+
+Durante la ejecución del programa se calculan métricas que incluyen:
+
+- RMSE de las posiciones articulares $q_1$ y $q_2$;
+- RMSE de la posición cartesiana $(x, y)$;
+- error cartesiano total;
+- torques máximos requeridos por cada articulación.
+
+Los resultados se presentan en consola y también mediante gráficas que muestran la referencia, la respuesta del PID clásico y la respuesta del controlador difuso.
+
+## Requisitos
+
+Se recomienda usar Python 3.10 o superior y tener instaladas las siguientes dependencias:
+
+- numpy
+- scipy
+- matplotlib
+- pybullet
+- pybullet_data
+- scikit-fuzzy
+
+Se pueden instalar con:
+
+```bash
+pip install numpy scipy matplotlib pybullet pybullet-data scikit-fuzzy
+```
+
+## Ejecución
+
+Para ejecutar la simulación principal, desde la raíz del proyecto corra:
+
+```bash
+python robotmanipulador.py
+```
+
+Al finalizar, el programa mostrará:
+
+- una tabla comparativa de errores (RMSE) entre los dos controladores;
+- gráficas de seguimiento de trayectoria en el espacio articular y cartesiano;
+- gráficas de error y torques;
+- una animación visual del robot en PyBullet.
+
+## Flujo de ejecución general
+
+```mermaid
+flowchart LR
+    A[Trayectoria deseada] --> B[Cinemática inversa]
+    B --> C[Referencia articular]
+    C --> D[Error de seguimiento]
+    D --> E[Controlador PID o PID difuso]
+    E --> F[Compensación gravitacional]
+    F --> G[Modelo dinámico del robot]
+    G --> H[Estado actualizado]
+    H --> I[Comparación y visualización]
+```
+
+## Notas importantes
+
+- El proyecto está orientado a la validación en simulación y no a una implementación física directa sobre un robot real.
+- La documentación formal del desarrollo se encuentra en Metodologia.md.
+- El archivo controllers/fuzzy_controller.py contiene la lógica difusa que ajusta las ganancias del controlador en tiempo real.
+
+
 
 ```mermaid
 flowchart LR
