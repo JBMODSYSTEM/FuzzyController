@@ -8,34 +8,26 @@ class FuzzyPID:
         
         # Variables de entrada:
         # Error articular (rad)
-        print("1")
         self.error = ctrl.Antecedent(np.linspace(-1.0, 1.0, 201), 'error')
         
-        print("2")
         # Derivada del error articular (rad/s)
         self.dError = ctrl.Antecedent(np.linspace(-2.0, 2.0, 201), 'dError')
 
         # Variable de salida:
-        print("3")
         self.deltaKp = ctrl.Consequent(np.linspace(-40.0, 40.0, 201), 'deltaKp')
 
         self.deltaKi = ctrl.Consequent(np.linspace(-8.0, 8.0, 201), 'deltaKi')
 
         self.deltaKd = ctrl.Consequent(np.linspace(-12.0, 12.0, 201), 'deltaKd')
 
-        print("4")
         self.createMembershipFunctions()
 
-        print("5")
         self.createRules()
 
-        print("6")
         self.system = ctrl.ControlSystem(self.rules)
 
-        print("7")
         self.simulation = ctrl.ControlSystemSimulation(self.system)
 
-        print("8")
 
     
     def createMembershipFunctions(self):

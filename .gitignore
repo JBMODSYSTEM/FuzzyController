@@ -1,5 +1,13 @@
-assets/
+
 .venv/
 __pycache__/
 *.pyc
 .gitignore
+eps/
+optimization/
+Pruebas/
+Metodologia.md
+controllers/fuzzy_controller1.py
+controllers/tsk_controller.py
+controllers\__pycache__
+
